@@ -1,0 +1,1099 @@
+[
+  {
+    "slug": "slack",
+    "name": "Slack",
+    "aliases": ["slack bot", "slack app", "slack workspace", "slack marketplace"],
+    "category": "Team Messaging & Collaboration",
+    "tagline": "Granular v2 bot and user OAuth with distinct internal workspace approval and public Marketplace review processes.",
+    "featured": true,
+    "difficulty": "Moderate",
+    "estimatedEffort": {
+      "summary": "2–4 hours internal setup (our estimate); public Marketplace review varies by volume",
+      "breakdown": "The 2–4 hour figure is our engineering estimate for configuring an internal OAuth callback and manifest—not a duration promised by Slack. Separately, Slack's Marketplace review guide describes preliminary feedback in up to 10 business days and functional review in up to 10 weeks for new submissions (6 weeks for updates), noting turnaround varies by volume.",
+      "status": "estimate",
+      "sourceIds": ["slack-marketplace-review"],
+      "sourceNote": "The 2–4 hour internal setup time is our estimate, not a Slack commitment. Marketplace review windows reflect Slack's published guidance."
+    },
+    "oauthModel": {
+      "grantType": "OAuth 2.0 Authorization Code (v2)",
+      "authorizeEndpoint": "https://slack.com/oauth/v2/authorize",
+      "tokenEndpoint": "https://slack.com/api/oauth.v2.access",
+      "pkceSupport": "Optional. Enabling PKCE marks your app as a public client (a one-way operation that cannot be disabled without contacting Slack support), sets refresh token expiry to 30 days, and forbids bot scopes on desktop redirects (custom URI schemes, or localhost redirects once PKCE is enabled).",
+      "tokenLifecycle": "Without token rotation, access tokens do not expire. With token rotation enabled, access tokens expire every 12 hours and refresh tokens exchange them. When PKCE is enabled, refresh tokens expire in 30 days.",
+      "status": "fact",
+      "sourceIds": [
+        "slack-installing-oauth",
+        "slack-oauth-v2-access",
+        "slack-using-pkce",
+        "slack-token-rotation"
+      ],
+      "sourceNote": "Retrieved 2026-12-24: \"https://slack.com/oauth/v2/authorize?scope=incoming-webhook\" (installing-with-oauth); \"POST https://slack.com/api/oauth.v2.access\" (oauth.v2.access); \"Enabling PKCE marks your app as a public client, which is is a one-way operation. It cannot be disabled without contacting Slack support.\", \"all refresh tokens issued to your app will expire in 30 days\", and \"Desktop redirects are not allowed to request bot scopes. ... Redirects to localhost (e.g. http://localhost:8080/auth ) are treated as desktop redirects if the app has opted into PKCE.\" (using-pkce); \"Without token rotation, the access token never expires. With token rotation, it expires every 12 hours.\" (using-token-rotation)."
+    },
+    "prerequisites": [
+      {
+        "text": "Slack Account and Development Workspace",
+        "detail": "Create and test your app in a single development workspace before distributing it to other workspaces.",
+        "status": "fact",
+        "sourceIds": ["slack-distribution"],
+        "sourceNote": "Retrieved 2026-12-24 (app-management/distribution): \"Undistributed apps exist on a single workspace and can use the full range of app capabilities, but they can't be distributed to other workspaces.\""
+      },
+      {
+        "text": "SSL/HTTPS Endpoints for Multi-Workspace Distribution",
+        "detail": "Slack applies additional security requirements including SSL/HTTPS once an app is open to installation by other workspaces.",
+        "status": "fact",
+        "sourceIds": ["slack-distribution"],
+        "sourceNote": "Retrieved 2026-12-24 (app-management/distribution): \"Slack apps open to installation by other workspaces have additional security requirements. Your app must support SSL for all of the following URLs: OAuth redirect URLs Request URLs for interaction payloads\""
+      },
+      {
+        "text": "Slack Marketplace Eligibility Threshold (Policy Ambiguity — Confirm in Submission Dashboard)",
+        "detail": "Independent validation finding (2026-12-24): Slack's official pages describe two apparently inconsistent eligibility rules. The Marketplace review guide states apps must be installed on 10 or more active workspaces (used in the past 28 days) or they will be blocked from submitting (exempt for Discovery API security & compliance partners), without mentioning monthly active users. By contrast, Slack's November 2, 2026 changelog states submissions are considered low-usage (and blocked from resubmitting for 30 days) when installed on fewer than 10 active workspaces AND having fewer than 20 monthly active users (previously fewer than 10 weekly active users). This ambiguity is unresolved here—confirm your app's exact eligibility directly in the Slack Marketplace submission dashboard.",
+        "status": "unverified",
+        "sourceIds": [
+          "slack-marketplace-changelog-2026",
+          "slack-marketplace-review",
+          "slack-marketplace-guidelines"
+        ],
+        "sourceNote": "Independent validation finding (retrieved HTTP 200 on 2026-12-24). Changelog (2026-11-02, slack-marketplace-submission-criteria): \"A submission is considered low-usage when the app: is installed on fewer than 10 active workspaces, and has fewer than 20 monthly active users (previously: fewer than 10 weekly active users) Apps that don’t meet these thresholds will be unable to resubmit for 30 days\". Review guide (slack-marketplace-review-guide): \"Your app has been installed on 10 or more active workspaces... An active workspace is a workspace that has been used in the past 28 days. Please note: apps that do not meet this requirement will be blocked from submitting to the Marketplace (this does not apply to security & compliance partners working with our Discovery API).\" Missing authoritative clarification: whether 20+ MAU alone satisfies eligibility with fewer than 10 active workspaces, or whether 10+ active workspaces remains strictly required. Confirm in the submission dashboard."
+      }
+    ],
+    "steps": [
+      {
+        "step": 1,
+        "title": "Create a Slack App in your developer workspace",
+        "instruction": "Open api.slack.com/apps to create a new app and assign it to your development workspace. Undistributed apps remain limited to a single workspace.",
+        "endpointOrSetting": "https://api.slack.com/apps",
+        "status": "fact",
+        "sourceIds": ["slack-distribution"],
+        "sourceNote": "Retrieved 2026-12-24 (app-management/distribution): \"When you create a Slack app, it resides in one workspace.\" and \"Undistributed apps exist on a single workspace and can use the full range of app capabilities, but they can't be distributed to other workspaces.\""
+      },
+      {
+        "step": 2,
+        "title": "Register OAuth Redirect URLs",
+        "instruction": "Configure your exact callback URL(s) in your app's OAuth settings so Slack accepts the redirect_uri during installation.",
+        "endpointOrSetting": "https://your-app.example.com/api/slack/oauth/callback",
+        "status": "fact",
+        "sourceIds": ["slack-installing-oauth"],
+        "sourceNote": "Retrieved 2026-12-24 (installing-with-oauth): \"The redirect_uri must use HTTPS. Alternatively, you can configure a Redirect URL in the App Management page under OAuth & Permissions. A Redirect URL must also use HTTPS.\""
+      },
+      {
+        "step": 3,
+        "title": "Select Bot and User Token Scopes",
+        "instruction": "Request least-privilege Bot Token Scopes (scope) and, only where user-level access is required, User Token Scopes (user_scope).",
+        "endpointOrSetting": "channels:read, chat:write, app_mentions:read",
+        "status": "fact",
+        "sourceIds": ["slack-installing-oauth"],
+        "sourceNote": "Retrieved 2026-12-24 (installing-with-oauth): \"Bot scopes should be added as scope=<bot_scope> , and user scopes should be added as user_scope=<user_scope> .\""
+      },
+      {
+        "step": 4,
+        "title": "Redirect Installer to Slack Authorize URL",
+        "instruction": "Send a CSRF state parameter alongside client_id, scopes, and optional redirect_uri to /oauth/v2/authorize. Slack returns a temporary authorization code that expires after 10 minutes; verify the returned state matches.",
+        "endpointOrSetting": "https://slack.com/oauth/v2/authorize?client_id=...&scope=channels:read,chat:write&state=...",
+        "status": "fact",
+        "sourceIds": ["slack-installing-oauth", "slack-oauth-v2-access"],
+        "sourceNote": "Retrieved 2026-12-24: \"That's your temporary authorization code, which expires after ten minutes. Check the state parameter if you sent one along with your initial user redirect. If it doesn't match what you sent, consider the authorization a forgery.\" (installing-with-oauth); \"code_expired Value passed for code has expired. Codes are valid for 10 minutes after the user approves the install\" (oauth.v2.access)."
+      },
+      {
+        "step": 5,
+        "title": "Exchange Code via oauth.v2.access Using HTTP Basic Auth",
+        "instruction": "POST the temporary code to oauth.v2.access. Slack recommends supplying client_id and client_secret via HTTP Basic Authentication rather than request body parameters.",
+        "endpointOrSetting": "POST https://slack.com/api/oauth.v2.access",
+        "status": "fact",
+        "sourceIds": ["slack-oauth-v2-access"],
+        "sourceNote": "Retrieved 2026-12-24 (oauth.v2.access): \"avoid sending client_id and client_secret as parameters in your request and instead supply the Client ID and Client Secret using the HTTP Basic authentication scheme.\""
+      },
+      {
+        "step": 6,
+        "title": "Activate Public Distribution for Multi-Workspace Installs",
+        "instruction": "Open Manage Distribution, complete the required distribution checklist, and click Activate Public Distribution to obtain a shareable install URL and Add to Slack button.",
+        "endpointOrSetting": "Settings > Manage Distribution > Activate Public Distribution",
+        "status": "fact",
+        "sourceIds": ["slack-distribution"],
+        "sourceNote": "Retrieved 2026-12-24 (app-management/distribution): \"Scroll to Share Your App with Other Workspaces within the Manage Distribution section. Ensure all items in the supplied checklist are completed. Click Activate Public Distribution . Once distribution is enabled, you'll get access to an embeddable Add to Slack button, a shareable URL\""
+      }
+    ],
+    "redirectUriRules": [
+      {
+        "text": "If redirect_uri is passed to /oauth/v2/authorize, the exact same redirect_uri must be passed to oauth.v2.access, otherwise Slack returns bad_redirect_uri.",
+        "status": "fact",
+        "sourceIds": ["slack-oauth-v2-access", "slack-installing-oauth"],
+        "sourceNote": "Retrieved 2026-12-24 (oauth.v2.access): \"This must match the originally submitted URI (if one was sent).\" and \"bad_redirect_uri Value passed for redirect_uri did not match the redirect_uri in the original request.\""
+      },
+      {
+        "text": "Redirect URLs must use HTTPS, cannot contain an anchor (#), and any runtime redirect_uri must match or be a subdirectory of a Redirect URL configured in App Management.",
+        "status": "fact",
+        "sourceIds": ["slack-installing-oauth"],
+        "sourceNote": "Retrieved 2026-12-24 (installing-with-oauth): \"The redirect_uri must use HTTPS... A Redirect URL must also use HTTPS... Your redirect_uri must match or be a subdirectory of a Redirect URL configured under App Management . A Redirect URL can not contain an anchor ( # ).\""
+      },
+      {
+        "text": "If PKCE is enabled, custom URI schemes (e.g. myapp://auth) and localhost redirects are classified as desktop redirects and cannot request bot scopes. Custom URI schemes always receive rotating tokens.",
+        "status": "fact",
+        "sourceIds": ["slack-using-pkce"],
+        "sourceNote": "Retrieved 2026-12-24 (using-pkce): \"Custom URI schemes (e.g. myApp://auth ) are always treated as desktop redirects... Redirects to localhost (e.g. http://localhost:8080/auth ) are treated as desktop redirects if the app has opted into PKCE... Desktop redirects are not allowed to request bot scopes... Slack will always issue a rotating token even if the 'token rotation' setting is turned off.\""
+      },
+      {
+        "text": "Plain http://localhost behavior when PKCE is disabled (outside desktop redirects) is treated as a server-side redirect, though installing-with-oauth states redirect URLs must use HTTPS.",
+        "status": "unverified",
+        "sourceNote": "Retrieved 2026-12-24: using-pkce notes localhost redirects are treated \"like a server redirect\" when PKCE is disabled, while installing-with-oauth states \"The redirect_uri must use HTTPS\" and marks http://example.com:8080/path BAD. Confirm exact plain http://localhost acceptance in your Slack app dashboard."
+      }
+    ],
+    "scopes": [
+      {
+        "scope": "channels:read",
+        "purpose": "View basic information about public channels in a workspace.",
+        "classification": "Bot / User Token Scope",
+        "status": "fact",
+        "sourceIds": ["slack-scope-channels-read"],
+        "sourceNote": "Retrieved 2026-12-24 (reference/scopes/channels.read): \"Supported token types Bot User Legacy Bot\""
+      },
+      {
+        "scope": "groups:read",
+        "purpose": "View basic information about private channels that your Slack app has been added to.",
+        "classification": "Bot / User Token Scope",
+        "status": "fact",
+        "sourceIds": ["slack-scope-groups-read"],
+        "sourceNote": "Retrieved 2026-12-24 (reference/scopes/groups.read): \"Supported token types Bot User Legacy Bot\""
+      },
+      {
+        "scope": "chat:write",
+        "purpose": "Send messages as your Slack app.",
+        "classification": "Bot / User Token Scope",
+        "status": "fact",
+        "sourceIds": ["slack-scope-chat-write"],
+        "sourceNote": "Retrieved 2026-12-24 (reference/scopes/chat.write): \"Supported token types Bot User\""
+      },
+      {
+        "scope": "app_mentions:read",
+        "purpose": "View messages that directly mention @your_bot in conversations that the app is in (used with app_mention event).",
+        "classification": "Bot Token Scope",
+        "status": "fact",
+        "sourceIds": ["slack-scope-app-mentions-read"],
+        "sourceNote": "Retrieved 2026-12-24 (reference/scopes/app_mentions.read): \"Supported token types Bot Legacy Bot Compatible events app_mention\""
+      },
+      {
+        "scope": "search:read",
+        "purpose": "Search a workspace's content (legacy scope; Slack recommends newer granular scopes associated with Real-time Search where applicable).",
+        "classification": "User Token Scope Only (Legacy)",
+        "status": "fact",
+        "sourceIds": ["slack-scope-search-read"],
+        "sourceNote": "Retrieved 2026-12-24 (reference/scopes/search.read): \"Supported token types User\" and \"This is a legacy scope We recommend using the more granular scopes associated with the Real-time Search API instead.\""
+      }
+    ],
+    "verificationRequirements": [
+      {
+        "requirement": "Single Development Workspace (Internal)",
+        "processType": "Internal Setup",
+        "appliesWhen": "Installing only in the workspace where the app was created.",
+        "timelineOrCost": "No Marketplace submission required. Setup time is our estimate (2–4 hours).",
+        "status": "fact",
+        "sourceIds": ["slack-distribution"],
+        "sourceNote": "Retrieved 2026-12-24 (app-management/distribution): \"Undistributed apps exist on a single workspace and can use the full range of app capabilities, but they can't be distributed to other workspaces.\""
+      },
+      {
+        "requirement": "Workspace Admin App-Installation Approval (Enterprise API & Customer Governance)",
+        "processType": "Customer / Internal IT Governance",
+        "appliesWhen": "Enterprise plans or customer workspaces enforcing app-approval policies before members can install apps.",
+        "timelineOrCost": "Separate from Slack Marketplace review. On Enterprise plans, an admin app calling admin.apps.approve can manage approvals programmatically (disabling the UI-based process). Non-Enterprise approval timing/roles were not quoted on the retrieved API reference page.",
+        "status": "fact",
+        "sourceIds": ["slack-admin-apps-approve"],
+        "sourceNote": "Retrieved 2026-12-24 (admin.apps.approve): \"The features within are only available to Slack workspaces on an Enterprise plan... Approve an app for installation on a workspace... When used in an admin app to approve or restrict other app installs across an entire Enterprise organization, the UI-based process is disabled and the admin app solely manages apps.\" Non-Enterprise Workspace Owner/App Manager UI policies are unconfirmed on this API page."
+      },
+      {
+        "requirement": "Public Distribution (Unlisted via Manage Distribution)",
+        "processType": "Self-Service Distribution",
+        "appliesWhen": "Sharing an install URL across external workspaces without listing in the public Slack Marketplace directory.",
+        "timelineOrCost": "Enabled via Activate Public Distribution after completing Slack's distribution checklist (including SSL/HTTPS). Suitable for pilots before public Marketplace review.",
+        "status": "fact",
+        "sourceIds": ["slack-distribution"],
+        "sourceNote": "Retrieved 2026-12-24 (app-management/distribution): \"Distributing your unlisted app is perfect for when you want to test out your app by running a pilot for early customers\" and \"Click Activate Public Distribution .\""
+      },
+      {
+        "requirement": "Published Slack Marketplace Review Estimates & Eligibility",
+        "processType": "Published Review Estimate (Non-Guaranteed)",
+        "appliesWhen": "Listing publicly in the Slack Marketplace directory (separate from unlisted public distribution and internal workspace admin approval).",
+        "timelineOrCost": "Published estimates only: up to 10 business days for preliminary feedback; up to 10 weeks for functional review of new submissions and 6 weeks for updates to published apps. Requires 10+ active workspaces (past 28 days, non-sandbox) and guidelines note apps with <10 active workspaces and <20 monthly active users are ineligible (exempt for Discovery API security & compliance partners).",
+        "status": "fact",
+        "sourceIds": ["slack-marketplace-review", "slack-marketplace-guidelines"],
+        "sourceNote": "Retrieved 2026-12-24: \"Currently, the preliminary part of the review takes up to 10 business days to receive feedback, while the functional review takes up to 10 weeks for new submissions and 6 weeks for published apps resubmitting changes. Our review turnaround time can vary depending on volume\" (slack-marketplace-review-guide); \"are installed on less than 10 active workspaces and have less than 20 monthly active users... Note: this does not apply to security & compliance partners working with our Discovery API\" (slack-marketplace-app-guidelines-and-requirements)."
+      },
+      {
+        "requirement": "Guaranteed Marketplace Approval Timeline",
+        "processType": "Unconfirmed Guarantee",
+        "appliesWhen": "Planning a fixed public launch date tied to Slack Marketplace directory approval.",
+        "timelineOrCost": "No guaranteed approval timeline is published. Slack explicitly states turnaround varies depending on volume and cannot be skipped or accelerated for launch dates.",
+        "status": "unverified",
+        "sourceIds": ["slack-marketplace-review"],
+        "sourceNote": "Retrieved 2026-12-24 (slack-marketplace-review-guide): \"Our review turnaround time can vary depending on volume... We are unable to skip or accelerate the review process in order to coordinate with your launch.\" Check the submission page in app settings for the current estimate."
+      }
+    ],
+    "blockers": [
+      {
+        "title": "Internal Workspace Admin App Approval (Distinct from Marketplace Review)",
+        "severity": "high",
+        "impact": "Even a Marketplace-listed app can be blocked inside Enterprise or governed customer workspaces where admins restrict app installs (via UI policy or an admin app using admin.apps.approve).",
+        "mitigation": "Handle pending-approval flows gracefully and give IT admins a concise summary of requested scopes.",
+        "status": "fact",
+        "sourceIds": ["slack-admin-apps-approve"],
+        "sourceNote": "Retrieved 2026-12-24 (admin.apps.approve): \"When used in an admin app to approve or restrict other app installs across an entire Enterprise organization, the UI-based process is disabled and the admin app solely manages apps.\""
+      },
+      {
+        "title": "PKCE Public-Client Conversion Cannot Be Self-Reversed",
+        "severity": "medium",
+        "impact": "Turning on PKCE marks an app as a public client—a one-way operation requiring Slack support to disable—and blocks bot scopes on desktop/localhost redirects. All refresh tokens expire in 30 days once PKCE is enabled.",
+        "mitigation": "Keep PKCE disabled for confidential server-side apps that keep client_secret on the backend.",
+        "status": "fact",
+        "sourceIds": ["slack-using-pkce"],
+        "sourceNote": "Retrieved 2026-12-24 (using-pkce): \"Enabling PKCE marks your app as a public client, which is is a one-way operation. It cannot be disabled without contacting Slack support.\" and \"all refresh tokens issued to your app will expire in 30 days\""
+      },
+      {
+        "title": "Missing Optional Scopes & Re-Authorization",
+        "severity": "medium",
+        "impact": "Optional scopes may not be granted during install, and calling API methods without the granted scope triggers missing_scope errors.",
+        "mitigation": "Store granted scopes from oauth.v2.access and degrade gracefully or prompt re-authorization on missing_scope.",
+        "status": "fact",
+        "sourceIds": ["slack-installing-oauth"],
+        "sourceNote": "Retrieved 2026-12-24 (installing-with-oauth): \"Graceful degradation : Handle missing_scope API errors when optional scopes aren't granted. Token scope storage : Store the granted scopes from the oauth.v2.access response\""
+      }
+    ],
+    "agentVsHuman": {
+      "agentCanPrepare": [
+        "Generate a Slack App Manifest (JSON/YAML) with least-privilege scopes and event subscriptions.",
+        "Implement /oauth/authorize state generation, 10-minute code exchange, and HTTP Basic auth calls to oauth.v2.access.",
+        "Store granted scopes returned by oauth.v2.access and handle missing_scope responses gracefully.",
+        "Support 12-hour access token rotation and 30-day refresh expiry when rotation or PKCE is used."
+      ],
+      "humanMustExecute": [
+        "Sign into api.slack.com/apps and create the app in your developer workspace.",
+        "Copy Client ID, Client Secret, and Signing Secret into server-side secret storage.",
+        "Decide whether PKCE is appropriate before enabling it (one-way change).",
+        "Handle Workspace Owner / IT app-installation approvals inside target workspaces.",
+        "Meet the 10+ active workspace (and 20+ MAU) eligibility requirements and submit listing assets if applying to the Slack Marketplace."
+      ]
+    },
+    "officialLinks": [
+      {
+        "id": "slack-installing-oauth",
+        "title": "Installing via OAuth authorization code flow",
+        "url": "https://docs.slack.dev/authentication/installing-with-oauth/",
+        "docType": "Official Docs",
+        "whyItMatters": "Defines the v2 authorization URL, CSRF state parameter, ten-minute temporary code expiry, HTTPS/subdirectory redirect rules, bot vs. user scopes, and missing_scope handling.",
+        "lastChecked": "2026-12-24"
+      },
+      {
+        "id": "slack-oauth-v2-access",
+        "title": "oauth.v2.access method",
+        "url": "https://docs.slack.dev/reference/methods/oauth.v2.access/",
+        "docType": "API Reference",
+        "whyItMatters": "Specifies the token exchange contract, 10-minute code_expired error, HTTP Basic Auth recommendation for client credentials, and exact redirect_uri matching (bad_redirect_uri).",
+        "lastChecked": "2026-12-24"
+      },
+      {
+        "id": "slack-using-pkce",
+        "title": "Using PKCE",
+        "url": "https://docs.slack.dev/authentication/using-pkce/",
+        "docType": "Official Docs",
+        "whyItMatters": "Warns that enabling PKCE is a one-way public-client conversion, imposes 30-day refresh token expiry, and blocks bot scopes on desktop/localhost redirects.",
+        "lastChecked": "2026-12-24"
+      },
+      {
+        "id": "slack-token-rotation",
+        "title": "Using token rotation",
+        "url": "https://docs.slack.dev/authentication/using-token-rotation/",
+        "docType": "Official Docs",
+        "whyItMatters": "Documents the difference between non-expiring tokens and rotating 12-hour access tokens paired with refresh tokens.",
+        "lastChecked": "2026-12-24"
+      },
+      {
+        "id": "slack-distribution",
+        "title": "App lifecycle & distribution",
+        "url": "https://docs.slack.dev/app-management/distribution/",
+        "docType": "Official Docs",
+        "whyItMatters": "Explains single-workspace default limits, unlisted Manage Distribution activation, and SSL/HTTPS security requirements for multi-workspace installs.",
+        "lastChecked": "2026-12-24"
+      },
+      {
+        "id": "slack-marketplace-changelog-2026",
+        "title": "Updated low-usage submission criteria (Nov 2, 2026)",
+        "url": "https://docs.slack.dev/changelog/2026/11/02/slack-marketplace-submission-criteria/",
+        "docType": "Policy / Verification",
+        "whyItMatters": "States the low-usage submission criterion (<10 active workspaces AND <20 monthly active users, with a 30-day resubmission cooldown), which appears inconsistent with the review guide's standalone 10+ active workspace requirement.",
+        "lastChecked": "2026-12-24"
+      },
+      {
+        "id": "slack-marketplace-review",
+        "title": "Slack Marketplace review process",
+        "url": "https://docs.slack.dev/slack-marketplace/slack-marketplace-review-guide/",
+        "docType": "Policy / Verification",
+        "whyItMatters": "Outlines Slack's Marketplace review stages, published turnaround estimates (10 business days preliminary; 10 weeks new / 6 weeks updates), and volume-dependent disclaimer.",
+        "lastChecked": "2026-12-24"
+      },
+      {
+        "id": "slack-marketplace-guidelines",
+        "title": "Submission guidelines and requirements",
+        "url": "https://docs.slack.dev/slack-marketplace/slack-marketplace-app-guidelines-and-requirements/",
+        "docType": "Policy / Verification",
+        "whyItMatters": "Sets the prerequisite of 10+ active non-sandbox workspaces (past 28 days) and flags the 20 monthly active users threshold (exempt for Discovery API partners).",
+        "lastChecked": "2026-12-24"
+      },
+      {
+        "id": "slack-admin-apps-approve",
+        "title": "admin.apps.approve method",
+        "url": "https://docs.slack.dev/reference/methods/admin.apps.approve/",
+        "docType": "API Reference",
+        "whyItMatters": "Documents Enterprise plan admin-app approval—a separate governance gate from Slack Marketplace directory review.",
+        "lastChecked": "2026-12-24"
+      },
+      {
+        "id": "slack-scope-channels-read",
+        "title": "channels:read scope",
+        "url": "https://docs.slack.dev/reference/scopes/channels.read/",
+        "docType": "API Reference",
+        "whyItMatters": "Confirms that channels:read applies to both bot and user tokens for listing basic public channel metadata.",
+        "lastChecked": "2026-12-24"
+      },
+      {
+        "id": "slack-scope-groups-read",
+        "title": "groups:read scope",
+        "url": "https://docs.slack.dev/reference/scopes/groups.read/",
+        "docType": "API Reference",
+        "whyItMatters": "Confirms private channel metadata access is restricted to channels the Slack app has been explicitly invited into.",
+        "lastChecked": "2026-12-24"
+      },
+      {
+        "id": "slack-scope-chat-write",
+        "title": "chat:write scope",
+        "url": "https://docs.slack.dev/reference/scopes/chat.write/",
+        "docType": "API Reference",
+        "whyItMatters": "Confirms bot/user token authorization required to send messages as the app.",
+        "lastChecked": "2026-12-24"
+      },
+      {
+        "id": "slack-scope-app-mentions-read",
+        "title": "app_mentions:read scope",
+        "url": "https://docs.slack.dev/reference/scopes/app_mentions.read/",
+        "docType": "API Reference",
+        "whyItMatters": "Confirms bot-only scope classification for reading direct @bot mentions via the app_mention event.",
+        "lastChecked": "2026-12-24"
+      },
+      {
+        "id": "slack-scope-search-read",
+        "title": "search:read scope",
+        "url": "https://docs.slack.dev/reference/scopes/search.read/",
+        "docType": "API Reference",
+        "whyItMatters": "Flags search:read as user-token-only and legacy, helping avoid requesting a bot scope that Slack does not support.",
+        "lastChecked": "2026-12-24"
+      }
+    ],
+    "lastVerifiedDate": "2026-12-24",
+    "confidence": "High",
+    "verificationNotes": "Re-audited 2026-12-24 against all 13 canonical docs.slack.dev source pages (HTTP 200) with short verbatim supporting passages recorded on each documented claim. Corrections applied: added the 20 monthly active users Marketplace eligibility rule, documented Slack's HTTPS + subdirectory + no-anchor redirect URI rule, split published Marketplace review estimates from guaranteed approval timelines (which remain Unverified), and scoped admin.apps.approve strictly to Enterprise plans. Plain http://localhost acceptance when PKCE is disabled and non-Enterprise Workspace Owner/App Manager UI approval policies remain unconfirmed in this audit."
+  },
+  {
+    "slug": "google-drive",
+    "name": "Google Drive",
+    "aliases": ["gdrive", "google drive api", "drive", "google workspace drive"],
+    "category": "Cloud Storage & Documents",
+    "tagline": "Strict scope tiers where broad file access triggers restricted-scope verification and annual security assessments.",
+    "featured": true,
+    "difficulty": "High",
+    "estimatedEffort": {
+      "summary": "2–4 hours internal setup (our estimate); external restricted-scope verification timeline varies",
+      "breakdown": "The 2–4 hour figure is our engineering estimate for configuring OAuth credentials and Testing mode—not a Google commitment. Google requires Brand Verification and, for restricted scopes on external servers, an annual security assessment (CASA). Exact calendar duration is not guaranteed.",
+      "status": "estimate",
+      "sourceIds": ["gdrive-verification-reqs", "gdrive-casa-reassessment"],
+      "sourceNote": "Setup duration is our estimate, not a Google commitment. Verification and CASA recertification requirements link directly to Google Cloud Help Center."
+    },
+    "oauthModel": {
+      "grantType": "OAuth 2.0 Authorization Code + Offline Refresh Tokens",
+      "authorizeEndpoint": "https://accounts.google.com/o/oauth2/v2/auth",
+      "tokenEndpoint": "https://oauth2.googleapis.com/token",
+      "pkceSupport": "Not confirmed on the specific web-server page checked today; consult Google's OAuth 2.0 documentation for public/native clients.",
+      "tokenLifecycle": "External apps with Publishing status set to Testing issue refresh tokens expiring in 7 days (unless only requesting userinfo.email, userinfo.profile, or openid). Use access_type=offline for server-side refresh tokens.",
+      "status": "fact",
+      "sourceIds": ["gdrive-oauth2-overview", "gdrive-oauth2-webserver"]
+    },
+    "prerequisites": [
+      {
+        "text": "Google Cloud Project with Google Drive API Enabled",
+        "detail": "Create or select a Google Cloud project and enable the Google Drive API in the API Library.",
+        "status": "fact",
+        "sourceIds": ["gdrive-oauth2-webserver"]
+      },
+      {
+        "text": "Configured OAuth Consent Screen & Publishing Status",
+        "detail": "Choose Internal or External audience and manage Testing vs. In Production status in Google Cloud Console.",
+        "status": "fact",
+        "sourceIds": ["gdrive-oauth2-overview", "gdrive-verification-hub"]
+      },
+      {
+        "text": "Domain Verification, Privacy Policy & Scope Demo Video (External Verification)",
+        "detail": "Confirm exact current submission artifacts in Google Cloud Console when applying for sensitive or restricted scope verification.",
+        "status": "unverified",
+        "sourceNote": "Exact artifact checklist was not retrieved verbatim on 2026-12-22; confirm inside Google Cloud Verification Center."
+      }
+    ],
+    "steps": [
+      {
+        "step": 1,
+        "title": "Enable the Google Drive API",
+        "instruction": "In Google Cloud Console API Library, select your project and enable the Google Drive API.",
+        "endpointOrSetting": "https://console.cloud.google.com/apis/library/drive.googleapis.com",
+        "status": "fact",
+        "sourceIds": ["gdrive-oauth2-webserver"]
+      },
+      {
+        "step": 2,
+        "title": "Configure Consent Screen and Audience",
+        "instruction": "Configure branding, audience type (Internal vs. External), and publishing status.",
+        "endpointOrSetting": "https://console.cloud.google.com/apis/credentials/consent",
+        "status": "fact",
+        "sourceIds": ["gdrive-verification-hub"]
+      },
+      {
+        "step": 3,
+        "title": "Select the Narrowest Possible Drive Scope",
+        "instruction": "Prefer non-sensitive scopes such as drive.file rather than restricted full-Drive scopes (drive or drive.readonly) wherever possible.",
+        "endpointOrSetting": "https://www.googleapis.com/auth/drive.file",
+        "status": "fact",
+        "sourceIds": ["gdrive-scopes"]
+      },
+      {
+        "step": 4,
+        "title": "Create OAuth 2.0 Client ID Credentials",
+        "instruction": "Configure an OAuth 2.0 Web application client in Google Cloud Console and keep its credentials private:\n- Open Google Cloud Console → Google Auth Platform → Clients.\n- Select Create Client.\n- Choose Web application.\n- Configure the authorised redirect URI.\n- Create the client and securely store the client credentials (Google shows the client secret only when created; you cannot view or download it again).\n- Never expose the client secret in frontend code or a public repository (store client_secret.json outside your source tree and only on servers you control).",
+        "endpointOrSetting": "https://console.developers.google.com/auth/clients",
+        "status": "fact",
+        "sourceIds": ["gdrive-oauth2-webserver", "gdrive-manage-clients"],
+        "sourceNote": "Verified 2026-12-24: web-server doc states \"Go to the Clients page\", \"Click Create Client\", \"Select the Web application application type\", \"Fill in the form and click Create\", \"Don't store the client_secret.json file in a publicly-accessible location... store the client_secret.json file outside of your source tree\", and \"Your application's client secret will only be shown after you create the client.\" Manage OAuth Clients confirms \"Navigate to the Google Auth Platform Clients page\" and that public/JavaScript-based apps \"cannot securely store secrets\"."
+      },
+      {
+        "step": 5,
+        "title": "Request Offline Access with Optional Incremental Grants",
+        "instruction": "Set access_type=offline (and include_granted_scopes when appropriate) on the authorization request to obtain a refresh token for server-side access.",
+        "endpointOrSetting": "https://accounts.google.com/o/oauth2/v2/auth?response_type=code&access_type=offline",
+        "status": "fact",
+        "sourceIds": ["gdrive-oauth2-webserver"]
+      },
+      {
+        "step": 6,
+        "title": "Exchange Code & Send Bearer Access Token",
+        "instruction": "Exchange the authorization code for access and refresh tokens, and send the access token in the Authorization: Bearer HTTP header.",
+        "endpointOrSetting": "POST https://oauth2.googleapis.com/token",
+        "status": "fact",
+        "sourceIds": ["gdrive-oauth2-webserver"]
+      }
+    ],
+    "redirectUriRules": [
+      {
+        "text": "Exact match required (scheme, case, and trailing slash): The redirect_uri sent in the authorization request must exactly match one of the authorized redirect URIs registered on the OAuth 2.0 client in the Clients page—including the http/https scheme, case, and trailing slash ('/'). Any mismatch returns a redirect_uri_mismatch error.",
+        "status": "fact",
+        "sourceIds": ["gdrive-oauth2-webserver"],
+        "sourceNote": "Direct quote (checked 2026-12-24): \"The value must exactly match one of the authorized redirect URIs for the OAuth 2.0 client, which you configured in your client's Cloud Console Clients page. If this value doesn't match an authorized redirect URI for the provided client_id you will get a redirect_uri_mismatch error. Note that the http or https scheme, case, and trailing slash ('/') must all match.\""
+      },
+      {
+        "text": "HTTPS scheme required; localhost exempt: Redirect URIs must use the https scheme rather than plain http. Localhost URIs (including localhost IP address URIs) are exempt from this rule.",
+        "status": "fact",
+        "sourceIds": ["gdrive-oauth2-webserver"],
+        "sourceNote": "Direct quote (checked 2026-12-24): \"Redirect URIs must use the HTTPS scheme, not plain HTTP. Localhost URIs (including localhost IP address URIs) are exempt from this rule.\""
+      },
+      {
+        "text": "No wildcards, fragments, path traversal, or raw non-localhost IP hosts: Redirect URIs cannot contain '*' wildcards, fragment components, path traversal ('/..' or '\\..'), userinfo subcomponents, or raw IP addresses (except localhost IP addresses).",
+        "status": "fact",
+        "sourceIds": ["gdrive-oauth2-webserver"],
+        "sourceNote": "Direct quotes (checked 2026-12-24): \"Hosts cannot be raw IP addresses. Localhost IP addresses are exempted from this rule.\", \"Redirect URIs cannot contain the userinfo subcomponent.\", \"cannot contain a path traversal... '/..' or '\\..'\", \"cannot contain the fragment component.\", and \"Wildcard characters ('*')\"."
+      },
+      {
+        "text": "Port-matching nuance beyond exact matching should be confirmed in Google Cloud Console.",
+        "status": "unverified",
+        "sourceNote": "The checked web-server page uses http://localhost:8080 in examples and requires exact matching, but does not state a separate port-normalization rule beyond exact matching."
+      }
+    ],
+    "scopes": [
+      {
+        "scope": "https://www.googleapis.com/auth/drive.file",
+        "purpose": "Recommended non-sensitive scope for per-file access created or opened with your app.",
+        "classification": "Non-Sensitive (Recommended)",
+        "status": "fact",
+        "sourceIds": ["gdrive-scopes"]
+      },
+      {
+        "scope": "https://www.googleapis.com/auth/drive.metadata.readonly",
+        "purpose": "View metadata for files in Google Drive without reading file contents.",
+        "classification": "Restricted / Metadata Scope (confirm tier in Console)",
+        "status": "unverified",
+        "sourceNote": "Confirm exact current classification inside Google Cloud Console OAuth Consent Screen."
+      },
+      {
+        "scope": "https://www.googleapis.com/auth/drive.readonly",
+        "purpose": "View and download all your Google Drive files.",
+        "classification": "Restricted Scope",
+        "status": "fact",
+        "sourceIds": ["gdrive-scopes"]
+      },
+      {
+        "scope": "https://www.googleapis.com/auth/drive",
+        "purpose": "View and manage all your Google Drive files.",
+        "classification": "Restricted Scope",
+        "status": "fact",
+        "sourceIds": ["gdrive-scopes"]
+      }
+    ],
+    "verificationRequirements": [
+      {
+        "requirement": "Testing vs. Publishing vs. OAuth Verification",
+        "processType": "Publishing Status vs. App Review",
+        "appliesWhen": "Moving an External app from development/testing/staging to production users. Publishing status (Testing vs. In Production) is separate from completing OAuth verification.",
+        "timelineOrCost": "Apps in Testing mode are not subject to verification, but display the unverified app screen, enforce a 100-user cap, and issue 7-day refresh tokens when requesting scopes beyond userinfo.email, userinfo.profile, or openid. Google recommends separate projects for Testing and In Production. Only completing OAuth verification removes the 100-user cap and unverified app warning; approval is not guaranteed and no approval timeline is published on the checked pages.",
+        "status": "fact",
+        "sourceIds": ["gdrive-verification-exempt", "gdrive-oauth2-overview"],
+        "sourceNote": "Verified 2026-12-24: answer/13464323 states \"Apps in development/testing/staging mode are not subject to verification... Your 'production' tier project should have a published status of 'In Production'... Your app will be subject to the unverified app screen and the 100-user cap will be in effect... This cap is removed only after an app has been successfully verified.\" oauth2 overview documents 7-day refresh token expiry in Testing status."
+      },
+      {
+        "requirement": "Personal Mode (Creator Account Only)",
+        "processType": "Exempt Internal Use",
+        "appliesWhen": "Restricted exclusively to the creator's Google Account.",
+        "timelineOrCost": "Does not require verification or display the unverified app warning screen.",
+        "status": "fact",
+        "sourceIds": ["gdrive-verification-exempt"]
+      },
+      {
+        "requirement": "Non-Sensitive Scope Verification (Brand Verification Optional Unless Displaying Name/Logo)",
+        "processType": "Non-Sensitive Scope Tier",
+        "appliesWhen": "External apps requesting only non-sensitive scopes (such as drive.file).",
+        "timelineOrCost": "App verification is generally not required. If you want your app name and logo displayed on the OAuth consent screen, lighter-weight brand verification is required. No approval timeline is guaranteed.",
+        "status": "fact",
+        "sourceIds": ["gdrive-verification-hub"],
+        "sourceNote": "Direct quote (checked 2026-12-24): \"If your app utilizes only non-sensitive scopes, it is not mandatory for your app to complete the app verification process. However, if you want your app to display an app name and logo on the OAuth consent screen, you will need to complete a lighter-weight verification process known as 'brand-verification'.\""
+      },
+      {
+        "requirement": "Brand Verification",
+        "processType": "Google OAuth Branding Review",
+        "appliesWhen": "Displaying your app's name/logo on the consent screen to external users.",
+        "timelineOrCost": "Required prior to/alongside sensitive or restricted scope verification; exact duration varies, approval is not guaranteed, and no timeline is promised on the checked page.",
+        "status": "fact",
+        "sourceIds": ["gdrive-verification-hub"]
+      },
+      {
+        "requirement": "Sensitive & Restricted Scope Verification",
+        "processType": "Sensitive & Restricted Scope Tiers",
+        "appliesWhen": "External apps requesting scopes classified as sensitive (OAuth verification required) or restricted (OAuth verification plus applicable CASA security controls), including drive and drive.readonly. (drive.file remains non-sensitive.)",
+        "timelineOrCost": "Sensitive scopes require Google's OAuth app verification in addition to Brand Verification. Restricted scopes require OAuth verification plus applicable CASA security controls; periodic third-party security assessments may additionally be required depending on the API and number of users/grants. Approval is not guaranteed and calendar duration is not promised on the checked pages.",
+        "status": "fact",
+        "sourceIds": ["gdrive-verification-reqs", "gdrive-verification-hub", "gdrive-security-assessment"],
+        "sourceNote": "Direct quotes (checked 2026-12-24): \"Apps requesting access to sensitive or restricted scopes must complete the following requirements in addition to Brand Verification Requirements\" (answer/13464321); \"CASA utilizes a risk-based, multi-tiered approach to evaluate application risk based on user count, requested scopes, and other application-specific signals. Applications are assigned to either the AL1 or AL2 assurance level\" (answer/13465431)."
+      },
+      {
+        "requirement": "CASA Security Controls & Conditional Periodic Assessments",
+        "processType": "Risk-Based Security Controls (CASA)",
+        "appliesWhen": "External apps requesting restricted scopes (such as drive or drive.readonly) that are subject to Google's CASA security requirements. Google Trust and Safety contacts developers when a formal assessment applies.",
+        "timelineOrCost": "Restricted scopes require applicable CASA security controls. Periodic third-party security assessments are not presented here as universally mandatory for every app—whether and which level applies (AL1 or AL2) depends on the API, user count/grants, requested scopes, and app-specific risk signals. When a formal assessment and Letter of Validation (LOV) are required, recertification runs every 12 months from the prior LOV effective date; third-party fees vary by tier/lab.",
+        "status": "fact",
+        "sourceIds": ["gdrive-security-assessment", "gdrive-casa-reassessment"],
+        "sourceNote": "Direct quotes (checked 2026-12-24): \"CASA utilizes a risk-based, multi-tiered approach to evaluate application risk based on user count, requested scopes, and other application-specific signals. Applications are assigned to either the AL1 or AL2 assurance level... The required assurance level is dynamic and may increase based on changes in your user base or data-handling practices... the Google Trust and Safety team will contact you when it is time to initiate the security assessment process.\" (answer/13465431). For apps requiring a LOV, \"Apps that access restricted scopes are required to complete a security assessment every 12 months. This 12-month period is calculated from the effective date of the app's previous 'Letter of Validation' (LOV).\" (answer/13463816)."
+      }
+    ],
+    "blockers": [
+      {
+        "title": "7-Day Refresh Token Expiry in Testing Status",
+        "severity": "high",
+        "impact": "External apps with Publishing status set to Testing receive refresh tokens expiring in 7 days whenever scopes beyond basic profile (userinfo.email, userinfo.profile, openid) are requested.",
+        "mitigation": "Move publishing status out of Testing (and complete verification before broad external rollout).",
+        "status": "fact",
+        "sourceIds": ["gdrive-oauth2-overview"]
+      },
+      {
+        "title": "Annual CASA Security Assessment for Restricted Scopes",
+        "severity": "high",
+        "impact": "Requesting restricted scopes such as drive or drive.readonly externally triggers verification and recurring 12-month CASA security reassessment.",
+        "mitigation": "Prefer non-sensitive drive.file wherever per-file user selection satisfies the use case.",
+        "status": "fact",
+        "sourceIds": ["gdrive-casa-reassessment", "gdrive-scopes"]
+      }
+    ],
+    "agentVsHuman": {
+      "agentCanPrepare": [
+        "Scaffold OAuth 2.0 Authorization Code flow with access_type=offline and Bearer header middleware.",
+        "Design file access around drive.file where feasible to avoid restricted scopes.",
+        "Handle expired/revoked refresh tokens cleanly with re-authorization prompts."
+      ],
+      "humanMustExecute": [
+        "Create the Google Cloud project, enable Google Drive API, and configure OAuth branding.",
+        "Manage Testing vs. In Production publishing status in Google Cloud Console.",
+        "Complete applicable CASA security assessments and recurring reassessments when required by Google's risk-based assessment process.",
+        "Review and submit OAuth verification materials, respond to Google's review requests, and complete any required security assessments. The AI agent can prepare documentation and checklists but cannot submit on the developer's behalf or guarantee approval."
+      ]
+    },
+    "officialLinks": [
+      {
+        "id": "gdrive-scopes",
+        "title": "Choose Google Drive API scopes",
+        "url": "https://developers.google.com/workspace/drive/api/guides/api-specific-auth",
+        "docType": "Official Docs",
+        "whyItMatters": "Classifies Drive scopes into non-sensitive (drive.file) vs. restricted (drive, drive.readonly) tiers that determine verification burden.",
+        "lastChecked": "2026-12-22"
+      },
+      {
+        "id": "gdrive-oauth2-overview",
+        "title": "Using OAuth 2.0 to Access Google APIs",
+        "url": "https://developers.google.com/identity/protocols/oauth2?hl=en",
+        "docType": "Official Docs",
+        "whyItMatters": "Documents audience/publishing status rules, including the 7-day refresh token expiration for External apps left in Testing mode.",
+        "lastChecked": "2026-12-24"
+      },
+      {
+        "id": "gdrive-oauth2-webserver",
+        "title": "Using OAuth 2.0 for Web Server Applications",
+        "url": "https://developers.google.com/identity/protocols/oauth2/web-server",
+        "docType": "Official Docs",
+        "whyItMatters": "Specifies creating Web application OAuth clients, keeping client_secret.json outside source trees, exact redirect URI matching (scheme, case, trailing slash) and redirect_uri_mismatch, HTTPS/localhost rules, access_type=offline, and Authorization: Bearer requests.",
+        "lastChecked": "2026-12-24"
+      },
+      {
+        "id": "gdrive-manage-clients",
+        "title": "Manage OAuth Clients",
+        "url": "https://support.google.com/cloud/answer/15549257",
+        "docType": "Official Docs",
+        "whyItMatters": "Confirms the Google Cloud Console → Google Auth Platform → Clients navigation path and explains why public/JavaScript clients cannot securely store client secrets.",
+        "lastChecked": "2026-12-24"
+      },
+      {
+        "id": "gdrive-verification-hub",
+        "title": "OAuth App Verification Help Center",
+        "url": "https://support.google.com/cloud/answer/13463073",
+        "docType": "Policy / Verification",
+        "whyItMatters": "Primary Google Cloud hub covering consent screen configuration, non-sensitive scope verification exemption vs. brand verification, and entry points for app review.",
+        "lastChecked": "2026-12-24"
+      },
+      {
+        "id": "gdrive-verification-reqs",
+        "title": "Verification requirements",
+        "url": "https://support.google.com/cloud/answer/13464321",
+        "docType": "Policy / Verification",
+        "whyItMatters": "Defines when sensitive and restricted scope verification (and annual security assessment for restricted scopes) is mandatory beyond branding review.",
+        "lastChecked": "2026-12-24"
+      },
+      {
+        "id": "gdrive-verification-exempt",
+        "title": "When is verification not needed",
+        "url": "https://support.google.com/cloud/answer/13464323",
+        "docType": "Policy / Verification",
+        "whyItMatters": "Clarifies personal-use exemptions and separates Testing/Staging mode (unverified app screen + 100-user cap) from In Production publishing and verification.",
+        "lastChecked": "2026-12-24"
+      },
+      {
+        "id": "gdrive-security-assessment",
+        "title": "Security Assessment (CASA)",
+        "url": "https://support.google.com/cloud/answer/13465431",
+        "docType": "Policy / Verification",
+        "whyItMatters": "Explains Google's risk-based, multi-tiered CASA framework (AL1/AL2 assurance levels based on user count, requested scopes, and risk signals) and notes Trust and Safety notifies apps when a formal assessment is initiated.",
+        "lastChecked": "2026-12-24"
+      },
+      {
+        "id": "gdrive-casa-reassessment",
+        "title": "Annual Recertification (CASA)",
+        "url": "https://support.google.com/cloud/answer/13463816",
+        "docType": "Policy / Verification",
+        "whyItMatters": "Establishes the recurring 12-month recertification timeline counted from the prior Letter of Validation (LOV) for apps required to hold one.",
+        "lastChecked": "2026-12-24"
+      }
+    ],
+    "lastVerifiedDate": "2026-12-24",
+    "confidence": "High",
+    "verificationNotes": "Every documented fact links directly to canonical Google Developers or Google Cloud Help Center source cards retrieved HTTP 200 (Step 4, redirect URI exact-match/validation rules, and Testing vs. Publishing vs. scope-tier verification re-audited 2026-12-24). The 2–4 hour setup duration is our own engineering estimate. Items not confirmed in this guide's retrieved evidence (drive.metadata.readonly tier in this guide, standalone port-normalization nuance beyond exact matching, Cloud Console demo-video checklist, PKCE on the web-server page, and unstated approval timelines) remain marked Unverified. Approval timelines are not invented and approval is not guaranteed."
+  },
+  {
+    "slug": "hubspot",
+    "name": "HubSpot",
+    "aliases": ["hubspot crm", "hubspot app", "hubspot marketplace", "hubapi"],
+    "category": "CRM & Revenue Operations",
+    "tagline": "Multi-account OAuth (2026-09 API / app-hsmeta.json) with 30-minute access tokens, unbounded token size, and distinct private vs. Marketplace limits.",
+    "featured": true,
+    "difficulty": "Moderate",
+    "estimatedEffort": {
+      "summary": "2–5 hours initial setup (our estimate); Marketplace review window is published separately (not a guarantee)",
+      "breakdown": "The 2–5 hour figure is our engineering estimate for configuring app-hsmeta.json and wiring the OAuth callback/refresh flow—not a HubSpot commitment. HubSpot's Marketplace listing docs separately state an initial review within 10 business days and a review/feedback loop up to 60 days from feedback shared, which are published estimates rather than guaranteed approval or launch dates.",
+      "status": "estimate",
+      "sourceNote": "Engineering setup estimate (2–5 hours) is our own estimate, not a HubSpot commitment. Published Marketplace review timelines are tracked separately in Section 05 with direct official quotes."
+    },
+    "oauthModel": {
+      "grantType": "OAuth 2.0 Authorization Code",
+      "authorizeEndpoint": "https://app.hubspot.com/oauth/authorize",
+      "tokenEndpoint": "https://api.hubspot.com/oauth/2026-09/token",
+      "pkceSupport": "Not confirmed on retrieved official HubSpot Developer Platform or legacy OAuth documentation (checked 2026-12-25). Do not assume code_challenge / code_verifier support; use a confidential backend client with client_secret.",
+      "tokenLifecycle": "Authorization codes are temporary and single-use. Access tokens are Bearer tokens expiring after 30 minutes (expires_in: 1800 seconds). Refresh tokens generate new access tokens via POST /oauth/2026-09/token with grant_type=refresh_token. client_credentials (webhooks journal API only) returns no refresh token.",
+      "status": "fact",
+      "sourceIds": [
+        "hubspot-manage-oauth-tokens-latest",
+        "hubspot-dev-platform-working-oauth",
+        "hubspot-manage-oauth-tokens-v3",
+        "hubspot-oauth-v1-guide"
+      ],
+      "sourceNote": "Current Developer Platform / latest 2026-09 OAuth API (retrieved 2026-12-25): \"'https://app.hubspot.com/oauth/authorize'\" (and account-specific https://app.hubspot.com/oauth/{accountId}/authorize). Token exchange: \"To get OAuth access and refresh tokens, make a URL-form encoded POST request to /oauth/2026-09/token.\" (full URL in cURL example: \"https://api.hubspot.com/oauth/2026-09/token\"). Token lifecycle: \"Authorization code: a temporary, single-use code that's provided in the redirect URL as a query parameter when the user approves the installation of your app.\" \"Access token: your app's authentication credential used for every API request made on behalf of the user and the account where they installed your app. This token is provided as a Bearer token in the request, and expires after 30 minutes.\" \"Refresh token: your app's long-term authentication credential that you can use to generate a new access token after the previous one expires.\" \"expires_in\": 1800. \"No refresh token will be included, as the client_credentials grant type doesn't require one for generating the access token.\" Platform-version distinction: Developer Platform working-with-oauth and quickstart pages still reference legacy v3 (\"https://api.hubapi.com/oauth/v3/token\"), while legacy public app docs reference v1 (\"https://api.hubapi.com/oauth/v1/token\"), which HubSpot deprecates on February 16, 2027. Note minor parameter-name discrepancy in docs: latest manage-oauth-tokens mentions optional_scopes (plural) while Developer Platform working-with-oauth table lists optional_scope (singular). PKCE is not confirmed on any retrieved official HubSpot page."
+    },
+    "prerequisites": [
+      {
+        "text": "HubSpot Developer Account & Project-Based OAuth App (Developer Platform)",
+        "detail": "Configure a Developer Platform app with auth.type set to oauth and distribution set to private or marketplace in app-hsmeta.json (legacy public apps use developer account app settings instead).",
+        "status": "fact",
+        "sourceIds": ["hubspot-dev-platform-auth", "hubspot-app-configuration"],
+        "sourceNote": "Developer Platform (retrieved 2026-12-25): \"Configure your app to use OAuth by setting the type subproperty within the auth field of your app's app-hsmeta.json config to oauth. You'll also need to set the distribution property to marketplace or private based on how you plan to distribute your app\"."
+      },
+      {
+        "text": "Installing User Permissions (Developer Platform: Super Admin or Marketplace Access)",
+        "detail": "On the current Developer Platform, the installing user must be a Super Admin OR hold HubSpot Marketplace access along with the permission groups corresponding to the app's requested scopes.",
+        "status": "fact",
+        "sourceIds": ["hubspot-dev-platform-working-oauth", "hubspot-manage-apps"],
+        "sourceNote": "Developer Platform (retrieved 2026-12-25): \"Users installing apps in their HubSpot account must either be a Super Admin or have HubSpot Marketplace Access permissions.\" Manage Apps adds: \"Users with the HubSpot Marketplace access permission along with any scope groups requested by the app\"."
+      },
+      {
+        "text": "Legacy Public App Quickstart Installer Note (Stricter Super Admin Wording)",
+        "detail": "Legacy public app quickstart documentation states only Super Admin—narrower than the Developer Platform and working-with-oauth docs which also allow HubSpot Marketplace access permissions.",
+        "status": "fact",
+        "sourceIds": ["hubspot-oauth-quickstart", "hubspot-working-with-oauth"],
+        "sourceNote": "Legacy Public Apps (retrieved 2026-12-25): oauth-quickstart-guide states \"You must be a Super Admin to install an app in a HubSpot account.\" By contrast, legacy working-with-oauth states \"Users installing apps in their HubSpot account must either be a Super Admin or have HubSpot Marketplace Access permissions.\""
+      }
+    ],
+    "steps": [
+      {
+        "step": 1,
+        "title": "Configure App Distribution (private vs. marketplace) in app-hsmeta.json",
+        "instruction": "On the current Developer Platform, set auth.type to oauth and choose distribution: marketplace (eligible for HubSpot Marketplace listing) or distribution: private (allowlisted accounts only; static auth is limited to a single standard account at a time).",
+        "endpointOrSetting": "app-hsmeta.json → auth.type: \"oauth\", distribution: \"marketplace\" | \"private\"",
+        "status": "fact",
+        "sourceIds": ["hubspot-dev-platform-auth", "hubspot-app-configuration"],
+        "sourceNote": "Developer Platform (retrieved 2026-12-25): \"Configure your app to use OAuth by setting the type subproperty within the auth field of your app's app-hsmeta.json config to oauth.\" \"marketplace: used if you want the app to be eligible for listing on the HubSpot Marketplace.\" \"private: used if you only want to install your app in a specific set of allowlisted accounts. If you choose this option, you can install your app in a maximum of 10 accounts at a time.\""
+      },
+      {
+        "step": 2,
+        "title": "Register Auth Redirect URLs and Scope Types",
+        "instruction": "Declare at least 1 and up to 20 HTTPS redirectUrls (http://localhost permitted for testing) using domains rather than IP addresses, and classify scopes under requiredScopes, optionalScopes, or conditionallyRequiredScopes in app-hsmeta.json.",
+        "endpointOrSetting": "redirectUrls: [\"https://app.example.com/oauth/callback\"]",
+        "status": "fact",
+        "sourceIds": ["hubspot-app-configuration", "hubspot-dev-platform-working-oauth", "hubspot-dev-platform-scopes"],
+        "sourceNote": "Developer Platform (retrieved 2026-12-25): \"Each OAuth app must have at least one auth redirect URL and can have a maximum of 20. Redirect URLs must use HTTPS. The only exception is that http://localhost is allowed for testing.\" \"You also must use a domain, as IP addresses are not supported.\" app-configuration defines \"requiredScopes\", \"optionalScopes\", and \"conditionallyRequiredScopes\" inside app-hsmeta.json."
+      },
+      {
+        "step": 3,
+        "title": "Direct Installer to HubSpot Authorize URL",
+        "instruction": "Send users to https://app.hubspot.com/oauth/authorize (or /oauth/{accountId}/authorize for a specific portal) with client_id, space-separated scope, redirect_uri, and optional state.",
+        "endpointOrSetting": "https://app.hubspot.com/oauth/authorize?client_id=...&scope=oauth%20crm.objects.contacts.read&redirect_uri=...&state=...",
+        "status": "fact",
+        "sourceIds": ["hubspot-dev-platform-working-oauth", "hubspot-manage-oauth-tokens-latest"],
+        "sourceNote": "Developer Platform (retrieved 2026-12-25): \"Any account: https://app.hubspot.com/oauth/authorize?client_id=xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx&scope=contacts%20automation&redirect_uri=https://www.example.com/\" \"Specific account (ID 123456): https://app.hubspot.com/oauth/123456/authorize\". \"If this parameter is included in the authorization URL, the value will be included in a state query parameter when the user is directed to the redirect_uri.\""
+      },
+      {
+        "step": 4,
+        "title": "Exchange Code via POST /oauth/2026-09/token (Not Legacy v1)",
+        "instruction": "Send a URL-form encoded POST request to https://api.hubspot.com/oauth/2026-09/token with grant_type=authorization_code, code, redirect_uri, client_id, and client_secret in the request body (not query parameters). Legacy v3 uses https://api.hubapi.com/oauth/v3/token; legacy v1 (/oauth/v1/token) is deprecated on February 16, 2027.",
+        "endpointOrSetting": "POST https://api.hubspot.com/oauth/2026-09/token (application/x-www-form-urlencoded)",
+        "status": "fact",
+        "sourceIds": ["hubspot-manage-oauth-tokens-latest", "hubspot-manage-oauth-tokens-v3", "hubspot-oauth-v1-guide", "hubspot-v1-deprecation"],
+        "sourceNote": "Current 2026-09 API Reference (retrieved 2026-12-25): \"To get OAuth access and refresh tokens, make a URL-form encoded POST request to /oauth/2026-09/token.\" \"These endpoints improve on the v1 endpoints by requiring all parameters to be in the request body rather than as query parameters, which prevents sensitive values like your client_id and client_secret from appearing in server logs or other persistent logging.\" Legacy v3 doc: \"POST request to /oauth/v3/token\". Legacy v1 deprecation notice: \"On February 16, 2027, HubSpot will deprecate v1 of the OAuth API.\""
+      },
+      {
+        "step": 5,
+        "title": "Refresh Access Token Before 30-Minute Expiry",
+        "instruction": "Inspect expires_in (1800 seconds / 30 minutes) and send a URL-form encoded POST request to https://api.hubspot.com/oauth/2026-09/token with grant_type=refresh_token, refresh_token, client_id, and client_secret in the body before expiration.",
+        "endpointOrSetting": "POST https://api.hubspot.com/oauth/2026-09/token (grant_type=refresh_token)",
+        "status": "fact",
+        "sourceIds": ["hubspot-manage-oauth-tokens-latest"],
+        "sourceNote": "Current 2026-09 API Reference (retrieved 2026-12-25): \"Access tokens are short-lived (30 minutes), and you can check the expires_in parameter when generating an access token to determine its lifetime (in seconds).\" \"Using a refresh token, you can generate a new access token by making a URL-form encoded POST request to /oauth/2026-09/token. In the request body, you'll specify the grant_type, client_id, client_secret, and refresh_token.\""
+      }
+    ],
+    "redirectUriRules": [
+      {
+        "text": "Redirect URLs must use HTTPS in production; http may be used only when testing with localhost. Domains must be used (IP addresses are not supported).",
+        "status": "fact",
+        "sourceIds": ["hubspot-dev-platform-working-oauth"],
+        "sourceNote": "Developer Platform (retrieved 2026-12-25): \"For security reasons, this URL must use https in production. (When testing using localhost, http can be used.) You also must use a domain, as IP addresses are not supported.\""
+      },
+      {
+        "text": "Each Developer Platform OAuth app must configure at least 1 redirect URL and can have a maximum of 20 redirectUrls in app-hsmeta.json.",
+        "status": "fact",
+        "sourceIds": ["hubspot-app-configuration"],
+        "sourceNote": "Developer Platform app-configuration (retrieved 2026-12-25): \"Each OAuth app must have at least one auth redirect URL and can have a maximum of 20. Redirect URLs must use HTTPS. The only exception is that http://localhost is allowed for testing.\""
+      }
+    ],
+    "scopes": [
+      {
+        "scope": "oauth",
+        "purpose": "Basic scope required for OAuth. Added by default to all apps. Subscription tier: available to all accounts.",
+        "classification": "Mandatory / Default OAuth Scope (All Accounts)",
+        "status": "fact",
+        "sourceIds": ["hubspot-dev-platform-scopes"],
+        "sourceNote": "Developer Platform Scopes Reference (retrieved 2026-12-25): \"Basic scope required for OAuth. This scope is added by default to all apps. Available to all accounts.\" Separates existence (oauth), mandatory/default status (added by default to all apps), and subscription-tier eligibility (all accounts)."
+      },
+      {
+        "scope": "crm.objects.contacts.read",
+        "purpose": "View properties and other details about contacts. Subscription tier: available to all accounts. Mandatory only if declared in requiredScopes (not universally required for all apps).",
+        "classification": "Granular CRM Scope — Optional / App-Configured (All Accounts)",
+        "status": "fact",
+        "sourceIds": ["hubspot-dev-platform-scopes", "hubspot-app-configuration"],
+        "sourceNote": "Developer Platform Scopes Reference (retrieved 2026-12-25): \"View properties and other details about contacts. Available to all accounts.\" Separates scope existence and tier eligibility (all accounts) from mandatory requirement: only required if your app configures it in requiredScopes."
+      },
+      {
+        "scope": "crm.objects.contacts.write",
+        "purpose": "Create, delete, and make changes to contacts. Subscription tier: available to all accounts. Mandatory only if declared in requiredScopes (not universally required for all apps).",
+        "classification": "Granular CRM Scope (Write) — Optional / App-Configured (All Accounts)",
+        "status": "fact",
+        "sourceIds": ["hubspot-dev-platform-scopes", "hubspot-app-configuration"],
+        "sourceNote": "Developer Platform Scopes Reference (retrieved 2026-12-25): \"Create, delete, and make changes to contacts. Available to all accounts.\" Separates scope existence and tier eligibility (all accounts) from mandatory requirement: only required if your app configures it in requiredScopes."
+      },
+      {
+        "scope": "crm.objects.deals.read",
+        "purpose": "View properties and other details about deals. Subscription tier: available to all accounts. Mandatory only if declared in requiredScopes (not universally required for all apps).",
+        "classification": "Granular CRM Scope — Optional / App-Configured (All Accounts)",
+        "status": "fact",
+        "sourceIds": ["hubspot-dev-platform-scopes", "hubspot-app-configuration"],
+        "sourceNote": "Developer Platform Scopes Reference (retrieved 2026-12-25): \"View properties and other details about deals. Available to all accounts.\" Separates scope existence and tier eligibility (all accounts) from mandatory requirement: only required if your app configures it in requiredScopes."
+      }
+    ],
+    "verificationRequirements": [
+      {
+        "requirement": "Private Distribution — Allowlisted Account Limit (Developer Platform)",
+        "processType": "Private Distribution Limit",
+        "appliesWhen": "Setting distribution: private with OAuth on the current Developer Platform (separate from Marketplace listing).",
+        "timelineOrCost": "Up to 10 allowlisted accounts (excluding developer test accounts). Static token apps: 1 standard account and up to 10 developer test accounts.",
+        "status": "fact",
+        "sourceIds": ["hubspot-dev-platform-auth", "hubspot-manage-apps"],
+        "sourceNote": "Developer Platform (retrieved 2026-12-25): manage-apps-in-hubspot states \"Privately distributed OAuth apps: can be installed in up to 10 allowlisted accounts (not including developer test accounts).\" \"Static token apps: can only be installed in 1 standard HubSpot account at a time, and up to 10 developer test accounts.\" Overview confirms: \"If you choose this option, you can install your app in a maximum of 10 accounts at a time.\""
+      },
+      {
+        "requirement": "Private Distribution — Solutions Partner 100-Account Cap",
+        "processType": "Private Distribution Exception (Unverified)",
+        "appliesWhen": "Legacy/previously reported claim that Solutions Partner accounts could install private apps in up to 100 accounts.",
+        "timelineOrCost": "Unverified — confirm directly with HubSpot support or inside your Developer Portal.",
+        "status": "unverified",
+        "sourceNote": "No 100-account Solutions Partner private app limit appeared in the retrieved Developer Platform authentication or manage-apps documentation (checked 2026-12-25); only the 10-account allowlisted limit is documented there."
+      },
+      {
+        "requirement": "Marketplace App — Pre-Listing vs. Listed Install Limits",
+        "processType": "Marketplace Distribution Limit",
+        "appliesWhen": "Setting distribution: marketplace on the current Developer Platform (separate from private distribution).",
+        "timelineOrCost": "Up to 25 accounts prior to listing (excluding developer test accounts); unlimited accounts after being listed.",
+        "status": "fact",
+        "sourceIds": ["hubspot-manage-apps"],
+        "sourceNote": "Developer Platform manage-apps-in-hubspot (retrieved 2026-12-25): \"Marketplace OAuth app prior to listing: can be installed in up to 25 accounts (not including developer test accounts).\" \"Marketplace OAuth app after being listed: can be installed in unlimited accounts.\""
+      },
+      {
+        "requirement": "Marketplace Listing — Eligibility, OAuth Mandate & Submission Role",
+        "processType": "HubSpot Marketplace Eligibility",
+        "appliesWhen": "Submitting an app for public listing on the HubSpot App Marketplace (separate from private distribution).",
+        "timelineOrCost": "Requires OAuth as sole auth, at least 3 active unique unaffiliated production installs with activity in the past 30 days, public app ID/OAuth client ID, least-privilege scopes, Technology Partner Program Agreement, supported platform version, no classic CRM cards, and Super Admin role to submit.",
+        "status": "fact",
+        "sourceIds": ["hubspot-marketplace-requirements", "hubspot-listing-your-app"],
+        "sourceNote": "Developer Platform Marketplace docs (retrieved 2026-12-25): \"your app must use OAuth as its sole authorization method.\" \"your app must have at least three active, unique installs.\" \"Active installs are the number of unique HubSpot production accounts, unaffiliated with your organization, showing successful app activity within the past 30 days.\" \"your app must authorize API requests with the public HubSpot app ID (and OAuth client ID) associated with your app listing.\" \"only request scopes your app needs.\" \"you must review and agree to the terms in HubSpot's Technology Partner Program Agreement.\" \"once a version of the developer platform has been announced as unsupported, apps using that version cannot be listed in the HubSpot Marketplace.\" \"your app cannot use classic CRM cards, as they are no longer supported as of June 16, 2025.\" listing-your-app: \"You must be a Super Admin to update and submit an app listing.\""
+      },
+      {
+        "requirement": "Marketplace Listing — Published Review Timeline (Estimate, Not Guarantee)",
+        "processType": "HubSpot Marketplace Review Window",
+        "appliesWhen": "After a Super Admin submits a complete Marketplace app listing to the Ecosystem Quality team.",
+        "timelineOrCost": "Initial review within 10 business days; entire review and feedback process should take no more than 60 days from the time feedback is shared. Unpublish requests within 10 business days.",
+        "status": "fact",
+        "sourceIds": ["hubspot-marketplace-requirements", "hubspot-listing-your-app"],
+        "sourceNote": "Developer Platform Marketplace docs (retrieved 2026-12-25): \"Once you submit your listing, the HubSpot Ecosystem Quality team will complete an initial review within 10 business days. If any of the information provided is incorrect, misleading, or incomplete, we’ll contact you with that feedback. The entire app review and feedback process should take no more than 60 days from the time feedback is shared.\" listing-your-app: \"Unpublish requests will be processed by the HubSpot Marketplace team within 10 business days of submission.\""
+      },
+      {
+        "requirement": "Marketplace Listing — Guaranteed Approval or Fixed Launch Date",
+        "processType": "Approval Outcome (Unverified)",
+        "appliesWhen": "Planning a hard customer launch date tied to HubSpot Marketplace listing approval.",
+        "timelineOrCost": "Not guaranteed — HubSpot explicitly reserves the right to refuse or unpublish listings at any time.",
+        "status": "unverified",
+        "sourceIds": ["hubspot-marketplace-requirements"],
+        "sourceNote": "HubSpot states: \"HubSpot reserves the right to unpublish or refuse publication of your app listing at any time.\" Published 10 business day / 60 day review timelines are process estimates, not guaranteed approval dates."
+      },
+      {
+        "requirement": "Legacy v1 OAuth API Deprecation (February 16, 2027)",
+        "processType": "Platform Version Migration",
+        "appliesWhen": "Apps still calling legacy /oauth/v1/token, /v1/access-tokens/{token}, /v1/refresh-tokens/{token}, or DELETE /v1/refresh-tokens/{token}.",
+        "timelineOrCost": "Migrate to the versioned 2026-09 OAuth API (request-body parameters) before February 16, 2027.",
+        "status": "fact",
+        "sourceIds": ["hubspot-oauth-v1-guide", "hubspot-v1-deprecation"],
+        "sourceNote": "Legacy v1 OAuth API docs & changelog (retrieved 2026-12-25): \"On February 16, 2027, HubSpot will deprecate v1 of the OAuth API.\" Changelog lists \"POST /v1/token\", \"GET /v1/access-tokens/{token}\", \"GET /v1/refresh-tokens/{token}\", and \"DELETE /v1/refresh-tokens/{token}\"."
+      }
+    ],
+    "blockers": [
+      {
+        "title": "Installer Lacks Super Admin or Marketplace Access (+ Scope Permissions)",
+        "severity": "high",
+        "impact": "Regular HubSpot users cannot install an OAuth app unless they are a Super Admin or hold HubSpot Marketplace access along with permissions for requested scope groups.",
+        "mitigation": "State upfront that a Super Admin or Marketplace-authorized user with the matching scope-group permissions must complete installation. (Note: once granted, access tokens reflect app scopes, not individual user record restrictions.)",
+        "status": "fact",
+        "sourceIds": ["hubspot-dev-platform-working-oauth", "hubspot-manage-apps"],
+        "sourceNote": "Developer Platform (retrieved 2026-12-25): \"Users installing apps in their HubSpot account must either be a Super Admin or have HubSpot Marketplace Access permissions.\" \"Users with the HubSpot Marketplace access permission along with any scope groups requested by the app\". Warning: \"Access tokens reflect the scopes requested from the app and do not reflect the permissions or limitations of what a user can do in their HubSpot account.\""
+      },
+      {
+        "title": "30-Minute Access Token Expiry",
+        "severity": "medium",
+        "impact": "Access tokens expire after 30 minutes (expires_in: 1800 seconds), breaking calls if apps do not refresh automatically.",
+        "mitigation": "Check expires_in dynamically and proactively refresh tokens via POST /oauth/2026-09/token (grant_type=refresh_token).",
+        "status": "fact",
+        "sourceIds": ["hubspot-manage-oauth-tokens-latest"],
+        "sourceNote": "Current 2026-09 API Reference (retrieved 2026-12-25): \"Access tokens are short-lived (30 minutes), and you can check the expires_in parameter when generating an access token to determine its lifetime (in seconds).\""
+      },
+      {
+        "title": "Token Storage — No Defined Maximum Size",
+        "severity": "medium",
+        "impact": "HubSpot OAuth access tokens have no defined maximum length and can grow or shrink as encoded metadata changes; fixed-length database columns risk storage failures.",
+        "mitigation": "Use unbounded encrypted text columns and do not impose token size limits.",
+        "status": "fact",
+        "sourceIds": ["hubspot-manage-oauth-tokens-latest"],
+        "sourceNote": "Current 2026-09 API Reference (retrieved 2026-12-25): \"OAuth access tokens have no defined maximum size, and the size may increase or decrease as HubSpot updates the information encoded in tokens. To prevent storage failures, it's strongly recommended to not impose token size limits when storing tokens.\""
+      },
+      {
+        "title": "Legacy 512-Character Minimum Token Column Figure",
+        "severity": "low",
+        "impact": "A previously cited 512-character minimum length recommendation should not be treated as a safe upper bound.",
+        "mitigation": "Follow HubSpot's current guidance to impose no token size limits at all (unbounded encrypted storage).",
+        "status": "unverified",
+        "sourceNote": "Specific 512-character guidance was not present on the retrieved 2026-09 API reference or legacy v3/v1 OAuth pages (checked 2026-12-25), and is superseded by HubSpot's current instruction not to impose token size limits."
+      },
+      {
+        "title": "PKCE Support Not Confirmed in Official HubSpot OAuth Docs",
+        "severity": "medium",
+        "impact": "Standard HubSpot OAuth token exchange requires client_secret; native public-client SPA or mobile PKCE (code_challenge / code_verifier) flows are not confirmed in official docs.",
+        "mitigation": "Proxy token exchange and refresh through a confidential backend server that keeps client_secret strictly server-side.",
+        "status": "unverified",
+        "sourceNote": "No official documentation confirming PKCE (code_challenge / code_verifier) support was found on retrieved Developer Platform or legacy HubSpot OAuth pages (checked 2026-12-25). Community posts alone are not treated as official specification."
+      }
+    ],
+    "agentVsHuman": {
+      "agentCanPrepare": [
+        "Generate app-hsmeta.json config (auth.type: \"oauth\", distribution, redirectUrls, requiredScopes/optionalScopes) and backend OAuth handlers for /authorize, /callback, and POST /oauth/2026-09/token.",
+        "Implement proactive refresh locking around the 30-minute (expires_in) access token lifetime with unbounded encrypted token storage (no size limits).",
+        "Audit legacy apps for deprecated /oauth/v1/token usage ahead of February 16, 2027 and draft Marketplace listing checklists."
+      ],
+      "humanMustExecute": [
+        "Create a HubSpot Developer Account, configure app distribution, and securely store Client ID and Client Secret server-side.",
+        "Have a portal Super Admin or user with HubSpot Marketplace Access (plus required scope-group permissions) complete the install consent screen.",
+        "Accumulate at least 3 active, unique, unaffiliated production installs (activity in past 30 days) and submit the Marketplace listing as a Super Admin.",
+        "Complete HubSpot Ecosystem Quality review correspondence and accept the Technology Partner Program Agreement (approval is not guaranteed)."
+      ]
+    },
+    "officialLinks": [
+      {
+        "id": "hubspot-manage-oauth-tokens-latest",
+        "title": "Manage OAuth tokens (2026-09 API Reference — Current)",
+        "url": "https://developers.hubspot.com/docs/api-reference/latest/authentication/manage-oauth-tokens",
+        "docType": "API Reference",
+        "whyItMatters": "Current 2026-09 OAuth API: POST https://api.hubspot.com/oauth/2026-09/token body-param flow, 30-minute (expires_in: 1800) access token expiry, single-use auth codes, client_credentials note, and no-defined-maximum-size token storage guidance.",
+        "lastChecked": "2026-12-25"
+      },
+      {
+        "id": "hubspot-dev-platform-auth",
+        "title": "Authentication overview (Developer Platform — Current)",
+        "url": "https://developers.hubspot.com/docs/apps/developer-platform/build-apps/authentication/overview",
+        "docType": "Official Docs",
+        "whyItMatters": "Defines app-hsmeta.json auth.type: \"oauth\", marketplace vs. private distribution, and the 10-account private install limit.",
+        "lastChecked": "2026-12-25"
+      },
+      {
+        "id": "hubspot-dev-platform-working-oauth",
+        "title": "Working with OAuth (Developer Platform — Current)",
+        "url": "https://developers.hubspot.com/docs/apps/developer-platform/build-apps/authentication/oauth/working-with-oauth",
+        "docType": "Official Docs",
+        "whyItMatters": "Establishes Super Admin / Marketplace Access install permissions, HTTPS/domain-only redirect URL rules, authorize URL formats, state/optional_scope params, and app-scope warning (note: page still links to legacy v3 token endpoint).",
+        "lastChecked": "2026-12-25"
+      },
+      {
+        "id": "hubspot-dev-platform-oauth-quickstart",
+        "title": "OAuth Quickstart Guide (Developer Platform — Current)",
+        "url": "https://developers.hubspot.com/docs/apps/developer-platform/build-apps/authentication/oauth/oauth-quickstart-guide",
+        "docType": "Official Docs",
+        "whyItMatters": "Walks through Developer Platform OAuth flow; note it still shows the legacy v3 token URL (https://api.hubapi.com/oauth/v3/token) rather than 2026-09.",
+        "lastChecked": "2026-12-25"
+      },
+      {
+        "id": "hubspot-dev-platform-scopes",
+        "title": "Scopes Reference (Developer Platform — Current)",
+        "url": "https://developers.hubspot.com/docs/apps/developer-platform/build-apps/authentication/scopes",
+        "docType": "API Reference",
+        "whyItMatters": "Authoritative definitions, account-tier eligibility (available to all accounts), and default/app-scope types for oauth, crm.objects.contacts.read, crm.objects.contacts.write, and crm.objects.deals.read.",
+        "lastChecked": "2026-12-25"
+      },
+      {
+        "id": "hubspot-app-configuration",
+        "title": "App configuration / app-hsmeta.json (Developer Platform — Current)",
+        "url": "https://developers.hubspot.com/docs/apps/developer-platform/build-apps/app-configuration",
+        "docType": "Official Docs",
+        "whyItMatters": "Defines redirectUrls (min 1, max 20, HTTPS or http://localhost), requiredScopes, optionalScopes, conditionallyRequiredScopes, and distribution schema.",
+        "lastChecked": "2026-12-25"
+      },
+      {
+        "id": "hubspot-manage-apps",
+        "title": "Manage apps in HubSpot (Developer Platform — Current)",
+        "url": "https://developers.hubspot.com/docs/apps/developer-platform/build-apps/manage-apps-in-hubspot",
+        "docType": "Official Docs",
+        "whyItMatters": "States exact install limits: static (1 standard + 10 dev test), private OAuth (10 allowlisted), Marketplace pre-listing (25), Marketplace listed (unlimited), and scope-group install permissions.",
+        "lastChecked": "2026-12-25"
+      },
+      {
+        "id": "hubspot-marketplace-requirements",
+        "title": "App Marketplace listing requirements (Developer Platform — Current)",
+        "url": "https://developers.hubspot.com/docs/apps/developer-platform/list-apps/listing-your-app/app-marketplace-listing-requirements",
+        "docType": "Policy / Verification",
+        "whyItMatters": "Lists OAuth-only mandate, 3 active unique unaffiliated production installs (past 30 days), Technology Partner Program Agreement, unsupported platform/classic CRM card restrictions, 10-business-day initial review, 60-day feedback loop, and HubSpot's right to refuse/unpublish.",
+        "lastChecked": "2026-12-25"
+      },
+      {
+        "id": "hubspot-listing-your-app",
+        "title": "Listing your app in the Marketplace (Developer Platform — Current)",
+        "url": "https://developers.hubspot.com/docs/apps/developer-platform/list-apps/listing-your-app/listing-your-app",
+        "docType": "Official Docs",
+        "whyItMatters": "Confirms Super Admin role requirement to update and submit a Marketplace app listing and 10-business-day unpublish request turnaround.",
+        "lastChecked": "2026-12-25"
+      },
+      {
+        "id": "hubspot-v1-deprecation",
+        "title": "v1 OAuth API Deprecation Changelog (Legacy v1 Notice)",
+        "url": "https://developers.hubspot.com/changelog/v1-oauth-api-deprecation",
+        "docType": "Policy / Verification",
+        "whyItMatters": "Announces full deprecation of legacy v1 OAuth endpoints (POST /v1/token, GET access/refresh token, DELETE refresh token) on February 16, 2027.",
+        "lastChecked": "2026-12-25"
+      },
+      {
+        "id": "hubspot-manage-oauth-tokens-v3",
+        "title": "Manage OAuth tokens v3 (Legacy Reference)",
+        "url": "https://developers.hubspot.com/docs/api-reference/legacy/authentication/manage-oauth-tokens",
+        "docType": "API Reference",
+        "whyItMatters": "Documents the transitional legacy v3 POST /oauth/v3/token body-parameter endpoint still linked from some Developer Platform guides.",
+        "lastChecked": "2026-12-25"
+      },
+      {
+        "id": "hubspot-oauth-v1-guide",
+        "title": "OAuth Tokens v1 Guide (Legacy — Deprecating Feb 16, 2027)",
+        "url": "https://developers.hubspot.com/docs/api-reference/legacy/authentication/oauth-tokens/v1/guide",
+        "docType": "API Reference",
+        "whyItMatters": "Legacy v1 POST /oauth/v1/token reference carrying the February 16, 2027 deprecation notice. Do not use for new Developer Platform builds.",
+        "lastChecked": "2026-12-25"
+      },
+      {
+        "id": "hubspot-working-with-oauth",
+        "title": "Working with OAuth (Legacy Public Apps)",
+        "url": "https://developers.hubspot.com/docs/apps/legacy-apps/authentication/working-with-oauth",
+        "docType": "Official Docs",
+        "whyItMatters": "Legacy public apps guide retained for version comparison only; documents Super Admin / Marketplace Access install rules.",
+        "lastChecked": "2026-12-25"
+      },
+      {
+        "id": "hubspot-oauth-quickstart",
+        "title": "OAuth Quickstart Guide (Legacy Public Apps)",
+        "url": "https://developers.hubspot.com/docs/apps/legacy-apps/authentication/oauth-quickstart-guide",
+        "docType": "Official Docs",
+        "whyItMatters": "Legacy public apps quickstart showing v1 token URL and narrower Super Admin-only installer note; retained for platform-version comparison.",
+        "lastChecked": "2026-12-25"
+      },
+      {
+        "id": "hubspot-quickstart-nodejs",
+        "title": "HubSpot/oauth-quickstart-nodejs (Sample Repo)",
+        "url": "https://github.com/HubSpot/oauth-quickstart-nodejs",
+        "docType": "API Reference",
+        "whyItMatters": "Official HubSpot sample implementation useful as a coding reference; not cited as sole proof for policy or limit claims.",
+        "lastChecked": "2026-12-22"
+      }
+    ],
+    "lastVerifiedDate": "2026-12-25",
+    "confidence": "High",
+    "verificationNotes": "Re-audited against live HTTP 200 official developers.hubspot.com Developer Platform, 2026-09 API Reference, Marketplace listing docs, and legacy v3/v1 references on 2026-12-25. Platform versions are strictly separated: Current Developer Platform (app-hsmeta.json + POST https://api.hubspot.com/oauth/2026-09/token), Legacy v3 (POST https://api.hubapi.com/oauth/v3/token), and Legacy v1 (POST https://api.hubapi.com/oauth/v1/token, deprecating February 16, 2027). The 2–5 hour setup duration is our own engineering estimate; published Marketplace review windows (10 business days initial, up to 60 days feedback loop) are non-guaranteed estimates. PKCE support, legacy 512-character minimum figure, Solutions Partner 100-account private cap, and guaranteed Marketplace approval remain explicitly marked Unverified."
+  }
+]
